@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Callable
 from datetime import date
@@ -194,6 +195,40 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _sar_draft(args: argparse.Namespace) -> int:
+    from finguard.copilot.draft import TemplateDrafter
+    from finguard.copilot.graph import reidentified, run_copilot
+
+    settings = get_settings()
+    r = run_copilot(settings, args.alert_id, TemplateDrafter() if args.template else None)
+    print(f"[copilot] {r.drafter} valid={r.valid} attempts={r.attempts} {r.seconds:.1f}s")
+    if r.issues:
+        print(f"  issues: {r.issues}")
+    print(json.dumps(reidentified(r), indent=2))
+    return 0 if r.valid else 4
+
+
+def _copilot_eval(args: argparse.Namespace) -> int:
+    from finguard.copilot.draft import Drafter, LlmDrafter, TemplateDrafter
+    from finguard.copilot.evaluation import evaluate_copilot, golden_set
+
+    settings = get_settings()
+    cases = golden_set(settings, per_typology=args.per_typology, benign=args.benign, seed=args.seed)
+    print(f"[eval] golden set: {len(cases)} alerts")
+    drafters: list[Drafter] = [] if args.llm_only else [TemplateDrafter()]
+    if settings.copilot.enabled and not args.template_only:
+        drafters.append(LlmDrafter(settings.copilot))
+    cache: dict = {}  # type: ignore[type-arg]
+    for drafter in drafters:
+        _, m = evaluate_copilot(
+            settings, drafter, cases, use_judge=not args.no_judge, case_cache=cache
+        )
+        print(f"  {drafter.name}")
+        for k, v in m.items():
+            print(f"    {k:<28} {v:.3f}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="finguard")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -233,6 +268,18 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "score":
             p.add_argument("--no-publish", action="store_true", help="do not send to Kafka")
 
+    p = sub.add_parser("sar-draft", help="draft a SAR narrative for one alert")
+    p.add_argument("alert_id")
+    p.add_argument("--template", action="store_true", help="use the deterministic drafter")
+
+    p = sub.add_parser("copilot-eval", help="evaluate the SAR copilot on a golden set")
+    p.add_argument("--per-typology", type=int, default=2)
+    p.add_argument("--benign", type=int, default=8)
+    p.add_argument("--template-only", action="store_true")
+    p.add_argument("--llm-only", action="store_true")
+    p.add_argument("--seed", type=int, default=42, help="golden set sample (42 = dev set)")
+    p.add_argument("--no-judge", action="store_true")
+
     p = sub.add_parser("serve", help="run the alert API (FastAPI)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
@@ -252,6 +299,8 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "score": _score,
     "monitor": _monitor,
     "serve": _serve,
+    "sar-draft": _sar_draft,
+    "copilot-eval": _copilot_eval,
 }
 
 

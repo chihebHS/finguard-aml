@@ -86,6 +86,26 @@ class ServingSettings(BaseModel):
     api_key: SecretStr | None = None
 
 
+class CopilotSettings(BaseModel):
+    """LLM behind the SAR copilot. Any OpenAI-compatible endpoint: Groq (default),
+    Azure OpenAI, Ollama. Without an API key the copilot uses its template drafter."""
+
+    base_url: str = "https://api.groq.com/openai/v1"
+    api_key: SecretStr | None = None
+    model: str = "openai/gpt-oss-120b"
+    # Judge from another model family, to limit self-preference bias.
+    judge_model: str = "qwen/qwen3.8-27b"
+    temperature: float = 0.1
+    max_revisions: int = 1
+    # USD per million tokens (input, output), for cost reporting only.
+    price_in: float = 0.15
+    price_out: float = 0.60
+
+    @property
+    def enabled(self) -> bool:
+        return self.api_key is not None
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="FINGUARD_",
@@ -101,6 +121,7 @@ class Settings(BaseSettings):
     lineage: LineageSettings = Field(default_factory=LineageSettings)
     ml: MlSettings = Field(default_factory=MlSettings)
     serving: ServingSettings = Field(default_factory=ServingSettings)
+    copilot: CopilotSettings = Field(default_factory=CopilotSettings)
 
     @property
     def is_local(self) -> bool:

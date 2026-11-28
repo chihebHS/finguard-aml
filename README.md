@@ -126,6 +126,38 @@ the < 7-day training window never contained (details in the
 
 Design: [ADR 0005](docs/adr/0005-scoring-alerting-monitoring.md).
 
+## SAR copilot and LLM evaluation (phase 5)
+
+```bash
+# .env: FINGUARD_COPILOT__API_KEY=<groq key>   (without a key: deterministic template drafter)
+uv run finguard sar-draft ALT-HI-Small_Trans:2387744     # one draft, pending analyst review
+uv run finguard copilot-eval                             # golden-set evaluation -> MLflow
+```
+
+LangGraph workflow: numbered **fact sheet** from the lakehouse, with accounts and banks
+pseudonymised before any LLM call → **retrieval** over a curated AML knowledge base →
+**draft** → **deterministic validator** (schema, cited facts exist, no invented amount,
+no identifier leak) → one revision → stored as `pending_review`. API: `POST
+/alerts/{id}/sar-draft`.
+
+| Golden set (24 alerts: 16 laundering, 8 false positives) | Template | LLM sar-v1 | LLM sar-v2 |
+|---|---|---|---|
+| Guardrails (schema, citations, invented amounts, ID leaks), dev set | 100 % | 100 % | 100 % |
+| Decision accuracy, dev set | 62.5 % | 37.5 % | **70.8 %** |
+| Laundering escalated, dev set | 56 % | 19 % | **88 %** |
+| False positives closed, dev set | **75 %** | 75 % | 38 % |
+| Decision accuracy, holdout set | 62.5 % | n/a | **75 %** (18/18 on completed drafts) |
+| Typology accuracy, dev / holdout | **31 % / 31 %** | 19 % / n/a | 19 % / 25 % |
+| Judge faithfulness / completeness (1-5), dev set | 4.96 / 4.33 | 4.75 / 4.88 | 4.38 / 4.79 |
+| Latency p50 / cost per draft | 5 s / 0 | 19 s / ~0.001 USD | 21 s / ~0.001 USD |
+
+On the holdout set, 6 of the 24 LLM drafts (all false positives, processed last) failed
+because the Groq free-tier quota ran out; they count as wrong decisions above. The 18
+completed drafts all had correct decisions. Model: `openai/gpt-oss-120b`; judge:
+`qwen/qwen3.8-27b`.
+
+Design and prompt iteration: [ADR 0006](docs/adr/0006-sar-copilot.md).
+
 ## Repository layout
 
 ```
@@ -148,5 +180,5 @@ docs/              architecture, ADRs, model/data cards, runbooks
 | 2 | Silver / Gold (Polars + Delta), data quality, Dagster, OpenLineage | ✅ |
 | 3 | Point-in-time features, LightGBM vs rules, MLflow registry, model card | ✅ |
 | 4 | Daily scoring, explained alerts on Kafka, FastAPI, PSI drift monitoring | ✅ |
-| 5 | SAR copilot (RAG, PII guardrails), LLM evaluation | |
+| 5 | SAR copilot (LangGraph, RAG, pseudonymisation, validator), golden-set LLM evaluation | ✅ |
 | 6 | Terraform on Azure, cost report, demo | |

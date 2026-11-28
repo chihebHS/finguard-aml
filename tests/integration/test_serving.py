@@ -10,7 +10,7 @@ from confluent_kafka import Consumer
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from finguard.common.config import MlSettings, ServingSettings, Settings
+from finguard.common.config import CopilotSettings, MlSettings, ServingSettings, Settings
 from finguard.common.lake import read_table
 from finguard.common.streaming import kafka_config
 from finguard.ingestion.batch import ingest_file
@@ -36,6 +36,7 @@ def test_score_monitor_and_api(settings: Settings, tmp_path: Path) -> None:
         update={
             "ml": MlSettings(tracking_uri=f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"),
             "serving": ServingSettings(api_key=SecretStr("test-key")),
+            "copilot": CopilotSettings(),  # no API key: deterministic template drafter
         }
     )
     train(s)
@@ -113,6 +114,14 @@ def test_score_monitor_and_api(settings: Settings, tmp_path: Path) -> None:
             "/score", json={"transactions": [{"log_amount_usd": 1.0}]}, headers=headers
         )
         assert bad.status_code == 422
+
+        sar = client.post(f"/alerts/{first['alert_id']}/sar-draft", headers=headers)
+        assert sar.status_code == 201
+        body = sar.json()
+        assert body["valid"] and body["status"] == "pending_review"
+        assert "ACCOUNT_" not in body["draft"]["narrative"]  # re-identified for the analyst
+        stored = client.get(f"/alerts/{first['alert_id']}/sar-drafts", headers=headers).json()
+        assert stored[0]["drafter"] == "template-v1"
 
         monitoring = client.get("/monitoring", params={"date": str(DAY)}, headers=headers)
         assert monitoring.json()[0]["features"]

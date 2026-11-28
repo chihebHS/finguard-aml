@@ -238,6 +238,46 @@ def decide(alert_id: str, body: DecisionIn, settings: SettingsDep) -> dict[str, 
     return {**record, "decided_at": decided_at.isoformat()}
 
 
+@app.post("/alerts/{alert_id}/sar-draft", dependencies=Protected, status_code=201)
+def create_sar_draft(alert_id: str, settings: SettingsDep) -> dict[str, Any]:
+    """Run the SAR copilot: facts -> retrieval -> draft -> validation (status pending_review)."""
+    from finguard.copilot.graph import reidentified, run_copilot
+
+    try:
+        result = run_copilot(settings, alert_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="alert not found") from exc
+    return {
+        "alert_id": alert_id,
+        "status": "pending_review",
+        "drafter": result.drafter,
+        "valid": result.valid,
+        "issues": result.issues,
+        "attempts": result.attempts,
+        "draft": reidentified(result),
+        "facts": [f.text for f in result.case.facts],
+        "guidance": result.guidance_ids,
+    }
+
+
+@app.get("/alerts/{alert_id}/sar-drafts", dependencies=Protected)
+def list_sar_drafts(alert_id: str, settings: SettingsDep) -> list[dict[str, Any]]:
+    from finguard.copilot.graph import SAR_DRAFTS
+
+    if not table_exists(settings, "gold", SAR_DRAFTS):
+        return []
+    rows = (
+        scan_table(settings, "gold", SAR_DRAFTS)
+        .filter(pl.col("alert_id") == alert_id)
+        .sort("created_at", descending=True)
+        .collect()
+        .to_dicts()
+    )
+    for r in rows:
+        r["indicators"], r["issues"] = json.loads(r["indicators"]), json.loads(r["issues"])
+    return rows
+
+
 @app.post("/score", dependencies=Protected, response_model=ScoreOut)
 def score(body: ScoreIn, model: Annotated[ScoringModel, Depends(model_dep)]) -> dict[str, Any]:
     """Score precomputed feature vectors (the 59 ``gold/tx_features`` columns; null = missing)."""
