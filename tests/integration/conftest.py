@@ -26,7 +26,9 @@ def settings() -> Iterator[Settings]:
         env="local",
         storage=StorageSettings(lake_prefix=f"_test/{run}/"),
         streaming=StreamingSettings(
-            transactions_topic=f"test.{run}.transactions", alerts_topic=f"test.{run}.alerts"
+            transactions_topic=f"test.{run}.transactions",
+            alerts_topic=f"test.{run}.alerts",
+            partitions=1,
         ),
     )
     client = get_blob_service_client(s)
@@ -38,4 +40,7 @@ def settings() -> Iterator[Settings]:
         cc = client.get_container_client(container)
         for blob in cc.list_blobs(name_starts_with=s.storage.lake_prefix):
             cc.delete_blob(blob.name)
-    AdminClient(kafka_config(s)).delete_topics(s.streaming.topics)
+    # delete_topics is asynchronous: wait, or topics leak and exhaust Redpanda's memory
+    admin = AdminClient(kafka_config(s))  # keep a reference until the futures resolve
+    for future in admin.delete_topics(s.streaming.topics).values():
+        future.result(timeout=30)

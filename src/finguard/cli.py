@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Callable
+from datetime import date
 
 from finguard.common.config import get_settings
 from finguard.common.storage import ensure_containers, get_blob_service_client
@@ -136,6 +137,63 @@ def _train(_: argparse.Namespace) -> int:
     return 0
 
 
+def _days(args: argparse.Namespace) -> list[date]:
+    """The requested day, or every scorable day (train start -> test end)."""
+    from finguard.models.train import SPLITS
+    from finguard.serving.scoring import scored_days
+
+    if args.date:
+        return [date.fromisoformat(args.date)]
+    first, last = SPLITS["train"][0], SPLITS["test"][1]
+    return [d for d in scored_days(get_settings()) if first <= d <= last]
+
+
+def _score(args: argparse.Namespace) -> int:
+    from finguard.serving.model import ScoringModel
+    from finguard.serving.scoring import score_day
+
+    settings = get_settings()
+    model = ScoringModel.load(settings)
+    print(f"[score] model {model.name} v{model.version} (champion)")
+    for day in _days(args):
+        r = score_day(settings, day, model, publish=not args.no_publish)
+        fixed = (
+            f"{r.fixed_threshold_alert_rate:.2%}"
+            if r.fixed_threshold_alert_rate is not None
+            else "n/a"
+        )
+        print(
+            f"  {day} {r.transactions:>9,} tx -> {r.alerts:>5,} alerts "
+            f"(min score {r.min_alert_score:.4f}; fixed threshold would alert {fixed})"
+        )
+    return 0
+
+
+def _monitor(args: argparse.Namespace) -> int:
+    from finguard.monitoring.drift import monitor_day
+    from finguard.serving.model import ScoringModel
+
+    settings = get_settings()
+    features = ScoringModel.load(settings).features
+    for day in _days(args):
+        m = monitor_day(settings, day, features)
+        top = ", ".join(f"{f['feature']}={f['psi']:.2f}" for f in m.top_features[:3])
+        prec = f"{m.alert_precision:.1%}" if m.alert_precision is not None else "n/a"
+        rec = f"{m.recall:.1%}" if m.recall is not None else "n/a"
+        print(
+            f"  {day} [{m.status:^5}] score PSI={m.score_psi:.3f} tail={m.tail_rate:.2%} "
+            f"drifted={m.drifted_features:>2} precision={prec} recall={rec} | {top}"
+        )
+    return 0
+
+
+def _serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    uvicorn.run("finguard.serving.api:app", host=args.host, port=args.port)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="finguard")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -168,6 +226,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("run-pipeline", help="build Silver and Gold tables with quality checks")
     sub.add_parser("train", help="train, evaluate and register the scoring model (MLflow)")
+
+    for name, text in (("score", "score a day and raise alerts"), ("monitor", "drift report")):
+        p = sub.add_parser(name, help=f"{text} (all scored days by default)")
+        p.add_argument("--date", help="YYYY-MM-DD")
+        if name == "score":
+            p.add_argument("--no-publish", action="store_true", help="do not send to Kafka")
+
+    p = sub.add_parser("serve", help="run the alert API (FastAPI)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
     return parser
 
 
@@ -181,6 +249,9 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "ingest-patterns": _ingest_patterns,
     "run-pipeline": _run_pipeline,
     "train": _train,
+    "score": _score,
+    "monitor": _monitor,
+    "serve": _serve,
 }
 
 

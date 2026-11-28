@@ -118,6 +118,10 @@ def test_dagster_definitions_load() -> None:
         "bronze_laundering_patterns",
         *STEPS,
         "aml_scoring_model",
+        "daily_alerts",
+        "daily_drift_report",
     }
     checks = {c.name for c in graph.asset_check_keys}
-    assert checks == {name for names in CHECK_NAMES.values() for name in names}
+    assert checks == {name for names in CHECK_NAMES.values() for name in names} | {
+        "score_distribution_stable"
+    }

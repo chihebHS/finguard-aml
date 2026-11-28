@@ -102,6 +102,30 @@ model tracked in MLflow with champion/challenger aliases.
 Details, typology recall and known issues (including a score drift found on 09-09):
 [model card](docs/model/model-card.md) · design: [ADR 0004](docs/adr/0004-features-model-evaluation.md).
 
+## Scoring, alert API and monitoring (phase 4)
+
+```bash
+uv run finguard score            # score every day; top 0.5 % per day -> gold/alerts + Kafka `alerts`
+uv run finguard monitor          # PSI per feature, score drift, tail rate, alert precision
+uv run finguard serve            # alert API: http://127.0.0.1:8000/docs
+```
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /alerts?date=` | the day's alert queue, ranked, with SHAP reasons and decision status |
+| `GET /alerts/{id}` | one alert plus the sender's last 10 payments |
+| `POST /alerts/{id}/decision` | analyst decision (escalate / dismiss / sar_filed), audit trail and future labels |
+| `POST /score` | score feature vectors on demand |
+| `GET /model`, `GET /monitoring` | champion version and metrics, daily drift report |
+
+The monitoring flags 2022-09-09 alone. The root cause is a weekly payment cycle that
+the < 7-day training window never contained (details in the
+[model card](docs/model/model-card.md)).
+
+![Daily monitoring](docs/model/monitoring.png)
+
+Design: [ADR 0005](docs/adr/0005-scoring-alerting-monitoring.md).
+
 ## Repository layout
 
 ```
@@ -123,6 +147,6 @@ docs/              architecture, ADRs, model/data cards, runbooks
 | 1 | Ingestion: batch + stream into Bronze, data contracts | ✅ |
 | 2 | Silver / Gold (Polars + Delta), data quality, Dagster, OpenLineage | ✅ |
 | 3 | Point-in-time features, LightGBM vs rules, MLflow registry, model card | ✅ |
-| 4 | Scoring API, alert queue, drift monitoring | |
+| 4 | Daily scoring, explained alerts on Kafka, FastAPI, PSI drift monitoring | ✅ |
 | 5 | SAR copilot (RAG, PII guardrails), LLM evaluation | |
 | 6 | Terraform on Azure, cost report, demo | |

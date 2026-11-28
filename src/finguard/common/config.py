@@ -78,6 +78,14 @@ class MlSettings(BaseModel):
     registered_model: str = "finguard-aml-lgbm"
 
 
+class ServingSettings(BaseModel):
+    """Alerting policy and API protection."""
+
+    alert_budget: float = 0.005  # share of each day's transactions sent to analysts
+    # Required X-API-Key header when set. On Azure: Entra ID behind API Management.
+    api_key: SecretStr | None = None
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="FINGUARD_",
@@ -92,6 +100,7 @@ class Settings(BaseSettings):
     streaming: StreamingSettings = Field(default_factory=StreamingSettings)
     lineage: LineageSettings = Field(default_factory=LineageSettings)
     ml: MlSettings = Field(default_factory=MlSettings)
+    serving: ServingSettings = Field(default_factory=ServingSettings)
 
     @property
     def is_local(self) -> bool:

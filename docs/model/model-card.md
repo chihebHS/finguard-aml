@@ -89,11 +89,19 @@ account-level models (see limitations).
 
 ## Known issues and limitations
 
-1. **Score drift on 2022-09-09.** That day has 35 % more volume than other weekdays and
-   a burst of 41k payments between 0:00 and 1:00. The validation-set threshold for a
-   0.5 % budget alerts 6.2 % of that day (4.9 % over the test period). **Do not use a
-   fixed score threshold**: alert the top 0.5 % of each day (daily budget) and monitor
-   the score distribution (phase 4). Root cause not yet identified.
+1. **Score drift on 2022-09-09, root cause identified.** That day 64k benign weekly
+   payments appear for the first time: their senders last paid exactly 7 days earlier.
+   In the < 7-day training window, a 7-day gap was rare (0.3-0.8 % of payments) and
+   laundering-rich (1-2 %). The model therefore reads a weekly payer as a dormant account
+   waking up. The validation threshold alerts 6.2 % of that day instead of 0.5 %, and
+   alert precision falls to 7.8 %. Mitigations in place: daily alert budget instead of
+   a fixed threshold, and daily monitoring that flags the day (score tail rate 4.8 %,
+   see [ADR 0005](../adr/0005-scoring-alerting-monitoring.md)). Fix for the next model:
+   train on several weeks, or add a regularity feature (gap vs the account's usual
+   interval).
+
+   ![Daily monitoring](monitoring.png)
+
 2. **Validation → test drop** (PR-AUC 0.50 → 0.34), linked to the drift above. Expect
    more instability on real data, so retrain and re-validate regularly.
 3. **Synthetic data.** Labels are complete and noise-free, which never happens in a

@@ -8,6 +8,7 @@ reconciliation stops downstream tables from being rebuilt on bad data.
 """
 
 from collections.abc import Callable
+from datetime import date
 
 import dagster as dg
 
@@ -150,11 +151,82 @@ def aml_scoring_model(finguard: FinguardResource) -> dg.MaterializeResult:  # ty
 
 all_assets.append(aml_scoring_model)
 
-daily_job = dg.define_asset_job("finguard_daily", selection=dg.AssetSelection.all())
+# --- daily scoring and monitoring (partitioned by business day) -----------------------
+# The dataset's scorable days; in production this would be an open-ended daily partition.
+days = dg.DailyPartitionsDefinition(start_date="2022-09-02", end_date="2022-09-11")
+
+
+@dg.asset(
+    partitions_def=days,
+    group_name="serving",
+    deps=["aml_scoring_model", "gold_tx_features"],
+    kinds={"python", "lightgbm", "kafka"},
+)
+def daily_alerts(
+    context: dg.AssetExecutionContext, finguard: FinguardResource
+) -> dg.MaterializeResult:  # type: ignore[type-arg]
+    """Score the day with the champion model; the top 0.5 % become alerts (Kafka)."""
+    from finguard.serving.scoring import score_day
+
+    r = score_day(finguard.settings(), date.fromisoformat(context.partition_key))
+    return dg.MaterializeResult(
+        metadata={
+            "transactions": r.transactions,
+            "alerts": r.alerts,
+            "model_version": r.model_version,
+            "fixed_threshold_alert_rate": r.fixed_threshold_alert_rate,
+        }
+    )
+
+
+@dg.asset(
+    partitions_def=days,
+    group_name="monitoring",
+    deps=["daily_alerts"],
+    kinds={"python", "polars"},
+    check_specs=[dg.AssetCheckSpec("score_distribution_stable", asset="daily_drift_report")],
+)
+def daily_drift_report(
+    context: dg.AssetExecutionContext, finguard: FinguardResource
+) -> dg.MaterializeResult:  # type: ignore[type-arg]
+    """Feature and score drift (PSI), score tail rate, alert precision."""
+    from finguard.monitoring.drift import monitor_day
+    from finguard.serving.model import ScoringModel
+
+    settings = finguard.settings()
+    m = monitor_day(
+        settings, date.fromisoformat(context.partition_key), ScoringModel.load(settings).features
+    )
+    return dg.MaterializeResult(
+        metadata={
+            "status": m.status,
+            "score_psi": round(m.score_psi, 4),
+            "tail_rate": round(m.tail_rate, 4),
+            "alert_precision": m.alert_precision,
+        },
+        check_results=[
+            dg.AssetCheckResult(
+                check_name="score_distribution_stable",
+                passed=m.status != "alert",
+                severity=dg.AssetCheckSeverity.WARN,
+                metadata={"tail_rate": m.tail_rate, "score_psi": m.score_psi},
+            )
+        ],
+    )
+
+
+all_assets.extend([daily_alerts, daily_drift_report])
+
+partitioned = dg.AssetSelection.assets(daily_alerts, daily_drift_report)
+build_job = dg.define_asset_job("finguard_build", selection=dg.AssetSelection.all() - partitioned)
+scoring_job = dg.define_asset_job("finguard_daily_scoring", selection=partitioned)
 
 defs = dg.Definitions(
     assets=all_assets,  # type: ignore[arg-type]
     resources={"finguard": FinguardResource()},
-    jobs=[daily_job],
-    schedules=[dg.ScheduleDefinition(job=daily_job, cron_schedule="0 2 * * *")],
+    jobs=[build_job, scoring_job],
+    schedules=[
+        dg.ScheduleDefinition(job=build_job, cron_schedule="0 2 * * *"),
+        dg.build_schedule_from_partitioned_job(scoring_job, hour_of_day=4),
+    ],
 )

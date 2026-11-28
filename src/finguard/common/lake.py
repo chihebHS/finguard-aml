@@ -80,6 +80,29 @@ def write_table(
         )
 
 
+def replace_where(
+    settings: Settings,
+    df: pl.DataFrame,
+    layer: Layer,
+    table: str,
+    predicate: str,
+    partition_by: Sequence[str] | None = None,
+) -> None:
+    """Idempotently replace the rows matching ``predicate`` (e.g. one day's partition)."""
+    if table_exists(settings, layer, table):
+        write_table(
+            settings,
+            df,
+            layer,
+            table,
+            mode="overwrite",
+            predicate=predicate,
+            partition_by=partition_by,
+        )
+    else:
+        write_table(settings, df, layer, table, partition_by=partition_by)
+
+
 def scan_table(settings: Settings, layer: Layer, table: str) -> pl.LazyFrame:
     return pl.scan_delta(
         table_uri(settings, layer, table), storage_options=storage_options(settings)

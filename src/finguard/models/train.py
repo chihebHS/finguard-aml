@@ -33,6 +33,7 @@ from finguard.common.config import Settings
 from finguard.common.lake import scan_table, storage_options, table_uri
 from finguard.features.transactions import CATEGORICAL, feature_columns
 from finguard.models.evaluation import daily_budget_metrics, evaluate, typology_recall
+from finguard.models.frames import align_categories, to_pandas
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -76,27 +77,6 @@ class TrainingResult:
 def load_split(features: pl.LazyFrame, name: str) -> pl.DataFrame:
     start, end = SPLITS[name]
     return features.filter(pl.col("tx_date").is_between(start, end)).collect()
-
-
-def to_pandas(df: pl.DataFrame, columns: list[str]) -> pd.DataFrame:
-    """LightGBM-ready frame: categoricals kept, booleans as ints, inf as missing."""
-    numeric = [c for c in columns if c not in CATEGORICAL]
-    out = df.select(
-        *[pl.col(c).cast(pl.String) for c in CATEGORICAL],
-        *[pl.col(c).cast(pl.Float32) for c in numeric],
-    ).with_columns(
-        [pl.when(pl.col(c).is_infinite()).then(None).otherwise(pl.col(c)).alias(c) for c in numeric]
-    )
-    pdf = out.to_pandas()
-    for c in CATEGORICAL:
-        pdf[c] = pdf[c].astype("category")
-    return pdf[columns]
-
-
-def align_categories(frame: pd.DataFrame, reference: pd.DataFrame) -> pd.DataFrame:
-    for c in CATEGORICAL:
-        frame[c] = pd.Categorical(frame[c], categories=reference[c].cat.categories)
-    return frame
 
 
 def rules_baseline(df: pl.DataFrame) -> np.ndarray:
