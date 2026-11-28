@@ -1,5 +1,6 @@
 # Alert API on Azure Container Apps (consumption plan, scales to zero when idle).
-# Secrets are Key Vault references resolved with the app's user-assigned identity.
+# Secret values come from Key Vault via Terraform: new environments are created in
+# "Express" mode, which rejects Key Vault secret references (see ADR 0007).
 
 variable "prefix" { type = string }
 variable "resource_group_name" { type = string }
@@ -14,8 +15,9 @@ variable "env" {
   description = "Plain environment variables"
 }
 variable "secrets" {
-  type        = map(object({ env = string, key_vault_secret_id = string }))
-  description = "secret name => env var + Key Vault secret id"
+  type        = map(object({ env = string, value = string }))
+  description = "secret name => env var + value (sourced from Key Vault)"
+  sensitive   = true
 }
 
 resource "azurerm_container_app_environment" "env" {
@@ -24,6 +26,14 @@ resource "azurerm_container_app_environment" "env" {
   location                   = var.location
   log_analytics_workspace_id = var.log_analytics_id
   tags                       = var.tags
+
+  # Workload-profiles environment with the serverless Consumption profile: same per-use
+  # billing and free grant, but unlike "express" environments it supports Key Vault
+  # secret references.
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }
 
 resource "azurerm_container_app" "api" {
@@ -31,6 +41,7 @@ resource "azurerm_container_app" "api" {
   resource_group_name          = var.resource_group_name
   container_app_environment_id = azurerm_container_app_environment.env.id
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
   tags                         = var.tags
 
   identity {
@@ -39,11 +50,10 @@ resource "azurerm_container_app" "api" {
   }
 
   dynamic "secret" {
-    for_each = var.secrets
+    for_each = nonsensitive(toset(keys(var.secrets)))
     content {
-      name                = secret.key
-      key_vault_secret_id = secret.value.key_vault_secret_id
-      identity            = var.identity_id
+      name  = secret.value
+      value = var.secrets[secret.value].value
     }
   }
 
@@ -79,10 +89,10 @@ resource "azurerm_container_app" "api" {
         }
       }
       dynamic "env" {
-        for_each = var.secrets
+        for_each = nonsensitive(toset(keys(var.secrets)))
         content {
-          name        = env.value.env
-          secret_name = env.key
+          name        = nonsensitive(var.secrets[env.value].env)
+          secret_name = env.value
         }
       }
 

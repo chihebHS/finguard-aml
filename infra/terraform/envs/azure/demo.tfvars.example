@@ -1,6 +1,6 @@
 # Copy to demo.tfvars (git-ignored) and fill in.
 environment      = "dev"
-location         = "westeurope"
+location         = "germanywestcentral" # westeurope may be blocked by student-subscription policy
 image            = "ghcr.io/<github-user>/finguard-aml:latest"
 enable_eventhubs = false # ~0.03 USD/hour when true: streaming demos only
 enable_copilot   = false # set copilot-api-key in Key Vault first

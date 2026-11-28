@@ -192,7 +192,11 @@ def _export_model(args: argparse.Namespace) -> int:
     from finguard.serving.model import ScoringModel
 
     settings = get_settings()
-    model = ScoringModel.load(settings, alias=args.alias)
+    model = (
+        ScoringModel.from_location(settings, args.from_dir)
+        if args.from_dir
+        else ScoringModel.load(settings, alias=args.alias)
+    )
     out = model.publish(settings, args.out)
     print(f"[export] {model.name} v{model.version} ({args.alias}) -> {out}")
     return 0
@@ -293,6 +297,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("export-model", help="export the registered model for deployment")
     p.add_argument("--alias", default="champion")
     p.add_argument("--out", default="az://models/champion", help="az://container/prefix or dir")
+    p.add_argument("--from-dir", help="publish an already exported model directory instead")
 
     p = sub.add_parser("serve", help="run the alert API (FastAPI)")
     p.add_argument("--host", default="127.0.0.1")

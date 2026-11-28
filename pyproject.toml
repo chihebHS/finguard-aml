@@ -25,6 +25,7 @@ dependencies = [
     "uvicorn>=0.30",
     "langgraph>=0.2",
     "openai>=1.40",
+    "python-multipart>=0.0.9",
 ]
 
 [project.scripts]
@@ -62,6 +63,8 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 "src/finguard/common/config.py" = ["S105"]
 # Synthetic data generator: reproducibility matters, not cryptographic randomness.
 "src/finguard/ingestion/sample.py" = ["S311"]
+# Presentation script for the project visuals: long text lines and typographic characters are intended.
+"docs/**" = ["E501", "E402", "E741", "RUF001", "B905"]
 
 [tool.mypy]
 python_version = "3.11"

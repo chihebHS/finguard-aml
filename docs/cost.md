@@ -44,6 +44,14 @@ Every demo ends with `terraform destroy`.
 
 ## Measured
 
-| Date | Duration | Components | Cost (Cost Management) |
+| Date | Duration | Components | Cost |
 |---|---|---|---|
-| _to fill after the first demo_ | | | |
+| 2026-11-28 | ~1 h 30 (apply → destroy) | 22 resources, Event Hubs off, ~50k synthetic transactions seeded, a few hundred API calls | expected < 0.50 USD; Azure for Students is not supported by the Cost Management API (HTTP 422), so check the remaining credit on the portal's Education page |
+
+Lessons from the demo subscription (Azure for Students):
+- A policy restricts deployments to five regions (`westeurope` refused): the demo runs in `germanywestcentral`.
+- New Container Apps environments are created in **Express** mode, which rejects Key Vault secret
+  references; secret values are passed from Key Vault through Terraform instead (ADR 0007).
+- The provider's default resource-provider registration (dozens of providers) failed on a fresh
+  subscription; only the nine providers the stack uses are registered.
+- Upload links can be slow: Azure writes use longer timeouts and 1 MiB blocks.

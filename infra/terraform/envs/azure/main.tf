@@ -35,6 +35,21 @@ provider "azurerm" {
     }
   }
   storage_use_azuread = true # the lake has shared keys disabled
+
+  # Register only what this stack uses, not the provider's default set of dozens of
+  # resource providers (slow, noisy and unnecessary on a fresh subscription).
+  resource_provider_registrations = "none"
+  resource_providers_to_register = [
+    "Microsoft.App",
+    "Microsoft.Authorization",
+    "Microsoft.Consumption",
+    "Microsoft.EventHub",
+    "Microsoft.Insights",
+    "Microsoft.KeyVault",
+    "Microsoft.ManagedIdentity",
+    "Microsoft.OperationalInsights",
+    "Microsoft.Storage",
+  ]
 }
 
 data "azurerm_client_config" "current" {}
@@ -145,9 +160,10 @@ resource "azurerm_key_vault_secret" "eventhubs" {
   depends_on   = [module.keyvault]
 }
 
-# The LLM key is never in Terraform (it would land in the state): set it with
+# The LLM key is never written by Terraform: set it with
 #   az keyvault secret set --vault-name <kv> --name copilot-api-key --value <key>
-# then apply with enable_copilot = true.
+# then apply with enable_copilot = true. Note: Express environments reject Key Vault
+# references, so the value is read here and therefore lands in the (protected) state.
 data "azurerm_key_vault_secret" "copilot" {
   count        = var.enable_copilot ? 1 : 0
   name         = "copilot-api-key"
@@ -178,10 +194,12 @@ module "api" {
     var.enable_eventhubs ? {} : { FINGUARD_STREAMING__EVENTHUBS_CONNECTION_STRING = "disabled" },
   )
 
+  # Values read back from Key Vault (the source of truth) and stored in the app's
+  # encrypted secret store.
   secrets = merge(
-    { api-key = { env = "FINGUARD_SERVING__API_KEY", key_vault_secret_id = azurerm_key_vault_secret.api_key.versionless_id } },
-    var.enable_eventhubs ? { eventhubs = { env = "FINGUARD_STREAMING__EVENTHUBS_CONNECTION_STRING", key_vault_secret_id = azurerm_key_vault_secret.eventhubs[0].versionless_id } } : {},
-    var.enable_copilot ? { copilot = { env = "FINGUARD_COPILOT__API_KEY", key_vault_secret_id = data.azurerm_key_vault_secret.copilot[0].versionless_id } } : {},
+    { api-key = { env = "FINGUARD_SERVING__API_KEY", value = azurerm_key_vault_secret.api_key.value } },
+    var.enable_eventhubs ? { eventhubs = { env = "FINGUARD_STREAMING__EVENTHUBS_CONNECTION_STRING", value = azurerm_key_vault_secret.eventhubs[0].value } } : {},
+    var.enable_copilot ? { copilot = { env = "FINGUARD_COPILOT__API_KEY", value = data.azurerm_key_vault_secret.copilot[0].value } } : {},
   )
 
   depends_on = [azurerm_role_assignment.lake_app, module.keyvault]

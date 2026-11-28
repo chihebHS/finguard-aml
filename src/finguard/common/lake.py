@@ -78,6 +78,9 @@ def write_table(
     uri = table_uri(settings, layer, table)
     partitions = list(partition_by) if partition_by else None
     options = storage_options(settings)
+    if not settings.is_local:
+        # Uploads over slow or unstable links: longer timeouts and more retries.
+        options |= {"timeout": "600s", "retry_timeout": "900s", "max_retries": "15"}
     if mode == "append":
         write_deltalake(
             uri,

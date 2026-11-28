@@ -40,6 +40,20 @@ environment is created for demos and destroyed afterwards.
   0.5 GB/day; lifecycle tiering of landing files; `terraform destroy` after each demo.
   Estimates are in [docs/cost.md](../cost.md).
 
+## Adjustments after the first live deployment
+
+- **Express environments**: new Container Apps environments are created in Express mode, which
+  rejects Key Vault secret *references*. Key Vault remains the source of truth, but Terraform
+  reads the values and stores them in the app's encrypted secret store. Consequence: secret
+  values sit in the Terraform state, which must stay protected (remote state with Entra ID auth
+  in CI). Target: a Standard environment with Key Vault references, or app-side Key Vault reads
+  with the managed identity.
+- **Region policy** on the subscription (five allowed regions): `germanywestcentral`.
+- **Targeted resource-provider registration** (nine providers) instead of the provider default.
+- **Operator toolbox image** (`infra/ops/Dockerfile`: FinGuard CLI + Azure CLI + Terraform) for
+  workstations whose antivirus intercepts HTTPS; sign-in by device code, credentials in a local
+  Docker volume deleted after the demo.
+
 ## Accepted risks
 
 - **Key Vault and storage are reachable from public networks** (Trivy AVD-AZU-0013, annotated

@@ -47,3 +47,6 @@ mlartifacts/
 # Terraform variable files with personal values
 *.tfvars
 !*.tfvars.example
+
+# Exported models (published to the lake, not versioned in git)
+/models/

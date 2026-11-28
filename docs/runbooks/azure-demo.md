@@ -12,6 +12,30 @@ az login                                   # opens the browser
 az account show --query "{name:name, id:id}"
 ```
 
+### Workstations with HTTPS-inspecting antivirus (ops container)
+
+Some antivirus products (here: Avast Web Shield) replace every TLS certificate with their
+own. Browsers trust it, but the Azure CLI, Terraform, the Azure SDKs and delta-rs ship
+their own trust stores and fail. Traffic from the Docker VM is not intercepted, so run
+every cloud step from the ops container (FinGuard CLI + Azure CLI + Terraform):
+
+```powershell
+docker build -t finguard-ops -f infra/ops/Dockerfile .
+# sign in with a device code (enter it at https://login.microsoft.com/device)
+docker run --rm -it -v finguard-azure:/root/.azure finguard-ops az login --use-device-code
+# then work inside the toolbox; the repository is mounted, credentials stay in the volume
+docker run --rm -it -v "${PWD}:/work" -v "${PWD}\src:/app/src" -v finguard-azure:/root/.azure finguard-ops
+```
+
+The model is exported on the host first (`uv run finguard export-model --out models/champion`),
+then published from the container (`finguard export-model --from-dir models/champion`).
+MLflow's local store holds Windows paths. Remove the credentials afterwards:
+`docker volume rm finguard-azure`.
+
+`az login` must find at least one subscription. Azure for Students credit has to be
+activated first (azure.microsoft.com/free/students, student status verified with the
+school e-mail); a Microsoft account without it reports "No subscriptions found".
+
 ## 1. Variables
 
 ```powershell

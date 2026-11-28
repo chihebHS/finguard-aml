@@ -22,6 +22,11 @@ def get_blob_service_client(settings: Settings) -> BlobServiceClient:
     return BlobServiceClient(
         account_url=settings.storage.account_url,
         credential=DefaultAzureCredential(),
+        # Robust on slow uplinks: 1 MiB blocks and generous socket timeouts.
+        max_single_put_size=1024 * 1024,
+        max_block_size=1024 * 1024,
+        connection_timeout=600,
+        read_timeout=600,
     )
 
 

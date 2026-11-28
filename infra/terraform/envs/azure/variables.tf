@@ -9,7 +9,7 @@ variable "environment" {
 
 variable "location" {
   type    = string
-  default = "westeurope"
+  default = "germanywestcentral"
 }
 
 variable "image" {
