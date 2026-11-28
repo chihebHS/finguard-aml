@@ -40,6 +40,15 @@ environment is created for demos and destroyed afterwards.
   0.5 GB/day; lifecycle tiering of landing files; `terraform destroy` after each demo.
   Estimates are in [docs/cost.md](../cost.md).
 
+## Accepted risks
+
+- **Key Vault and storage are reachable from public networks** (Trivy AVD-AZU-0013, annotated
+  in code). Access still needs an Entra ID identity with an RBAC role, and there are no keys.
+  Consumption-plan Container Apps have no fixed egress IP and are not a trusted Azure service,
+  so a deny-by-default network ACL would break secret references. A VNet and private
+  endpoints are beyond the budget. Production target: workload-profile Container Apps
+  environment in a VNet, private endpoints for Key Vault and ADLS, `default_action = "Deny"`.
+
 ## Consequences
 
 - A demo costs under 1 USD; the infrastructure left idle costs about 1 USD a month.

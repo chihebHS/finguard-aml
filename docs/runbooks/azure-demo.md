@@ -126,3 +126,17 @@ set the repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
 | 403 on storage from the laptop | RBAC propagation takes up to 5 minutes after `apply` |
 | Key Vault name already in use | soft-deleted vault from a previous demo: `az keyvault purge -n <name>` |
 | Budget e-mails not received | budgets evaluate a few times a day; check spam |
+| `Failed to load plugin schemas` / `x509: certificate signed by unknown authority` | an antivirus inspecting HTTPS also intercepts Terraform's local TLS link to its providers. Run Terraform in its container (below) |
+| Provider plugin reaches the wrong process | providers listen from port 10000, which Azurite also uses: stop Azurite (`docker stop finguard-azurite-1`) or use the container |
+
+Terraform in a container (the working directory is mounted, local state stays on disk):
+
+```powershell
+docker run --rm -it -v "${PWD}\infra\terraform:/tf" -w /tf/envs/azure `
+  -v "$HOME\.azure:/root/.azure" -e ARM_SUBSCRIPTION_ID=$env:ARM_SUBSCRIPTION_ID `
+  hashicorp/terraform:1.9.8 plan -var-file=demo.tfvars
+```
+
+The image has no Azure CLI. For `plan` / `apply`, sign in with a service principal
+(`ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_TENANT_ID`), or run Terraform on a machine
+without HTTPS inspection, such as the `deploy` workflow.

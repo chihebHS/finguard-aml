@@ -14,6 +14,12 @@ variable "secret_officers" {
   description = "name => principal id granted 'Key Vault Secrets Officer'"
 }
 
+# Accepted risk (demo): the vault is reachable from public networks; access is still
+# denied to anyone without an RBAC role. Consumption-plan Container Apps have no fixed
+# egress IP and are not a "trusted Azure service", so a deny-by-default ACL would break
+# secret references. Production target: VNet-integrated Container Apps environment +
+# private endpoint for Key Vault, then default_action = "Deny". See ADR 0007.
+#trivy:ignore:AVD-AZU-0013
 resource "azurerm_key_vault" "kv" {
   name                       = var.name
   resource_group_name        = var.resource_group_name
