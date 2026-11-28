@@ -4,7 +4,7 @@ name: image
 on:
   push:
     branches: [main]
-    paths: ["src/**", "contracts/**", "knowledge/**", "pyproject.toml", "uv.lock", "Dockerfile"]
+    paths: ["src/**", "contracts/**", "knowledge/**", "pyproject.toml", "uv.lock", "Dockerfile", ".github/workflows/image.yml"]
   pull_request:
     paths: ["src/**", "Dockerfile", "uv.lock"]
   workflow_dispatch:
@@ -43,7 +43,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Vulnerability scan (fails on fixable critical CVEs)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: finguard-api:scan
           severity: CRITICAL

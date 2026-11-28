@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: apply or destroy
+        description: plan, apply or destroy
         type: choice
         options: [plan, apply, destroy]
         default: plan
@@ -73,4 +73,5 @@ jobs:
         if: inputs.action == 'destroy'
       - name: Summary
         if: inputs.action == 'apply'
-        run: echo "API: $(terraform output -raw api_url)" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "API: $(terraform output -raw api_url)" >> "$GITHUB_STEP_SUMMARY"

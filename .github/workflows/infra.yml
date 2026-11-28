@@ -3,10 +3,10 @@ name: infra
 # Static checks on every change to the Terraform code: format, validate, security scan.
 on:
   pull_request:
-    paths: ["infra/**"]
+    paths: ["infra/**", ".github/workflows/infra.yml"]
   push:
     branches: [main]
-    paths: ["infra/**"]
+    paths: ["infra/**", ".github/workflows/infra.yml"]
 
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
       - run: terraform init -backend=false
       - run: terraform validate
       - name: IaC security scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: infra/terraform
