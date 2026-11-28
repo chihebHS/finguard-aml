@@ -75,7 +75,15 @@ def write_table(
             predicate=predicate,
             partition_by=partitions,
             storage_options=options,
+            # A full refresh may change the schema; a predicate overwrite must not.
+            schema_mode=None if predicate else "overwrite",
         )
+
+
+def scan_table(settings: Settings, layer: Layer, table: str) -> pl.LazyFrame:
+    return pl.scan_delta(
+        table_uri(settings, layer, table), storage_options=storage_options(settings)
+    )
 
 
 def read_table(settings: Settings, layer: Layer, table: str) -> pl.DataFrame:

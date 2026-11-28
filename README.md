@@ -51,16 +51,43 @@ land in `bronze/transactions` (Delta, partitioned by day). Invalid rows go to
 Download `HI-Small_Trans.csv` (~475 MB, 5M rows) and `HI-Small_Patterns.txt` from the
 Kaggle dataset *IBM Transactions for Anti Money Laundering (AML)* into `data/raw/`
 (git-ignored), then run `uv run finguard ingest-batch data/raw/HI-Small_Trans.csv`.
+Profile of the loaded data: [docs/data/hi-small-profile.md](docs/data/hi-small-profile.md).
+
+## Silver, Gold, quality and lineage (phase 2)
+
+```bash
+uv run finguard ingest-patterns data/raw/HI-Small_Patterns.txt  # ground-truth attempts
+uv run finguard run-pipeline                                    # Silver + Gold, ~1 min on 5M rows
+uv run dagster dev -m finguard.orchestration.definitions         # Dagster UI: http://localhost:3000
+```
+
+| Table | Content |
+|---|---|
+| `silver/transactions` | deduplicated, USD amounts, account keys, flags, laundering typology |
+| `silver/fx_rates` | currency rates derived from cross-currency payments |
+| `silver/accounts`, `silver/laundering_attempts` | account dimension, ground-truth attempts |
+| `gold/account_daily`, `gold/daily_kpis` | per-account daily flows, monitoring KPIs |
+| `gold/_dq_results` | every data quality check result |
+
+Every table has quality checks, including reconciliations between layers. Failing
+`error` checks stop the pipeline and block downstream Dagster assets. To see lineage
+in Marquez:
+
+```bash
+docker compose -f docker/compose.yaml --profile lineage up -d   # UI: http://localhost:3001
+$env:FINGUARD_LINEAGE__ENABLED="true"; uv run finguard run-pipeline
+```
+
+Design: [ADR 0003](docs/adr/0003-silver-gold-quality-orchestration.md).
 
 ## Repository layout
 
 ```
-src/finguard/      common (config, storage, streaming), ingestion, processing, quality,
-                   features, models, serving, copilot, evaluation, monitoring
-docker/            local emulator stack (profiles per phase)
+src/finguard/      common (config, storage, streaming, lake), ingestion, processing,
+                   quality, orchestration (Dagster), monitoring (lineage), features,
+                   models, serving, copilot, evaluation
+docker/            local emulator stack (profiles: default, ui, lineage)
 contracts/         data contracts (ODCS YAML)
-orchestration/     Dagster assets and schedules
-dbt/               Gold marts
 infra/terraform/   Azure infrastructure (modules + envs)
 tests/             unit and integration tests
 docs/              architecture, ADRs, model/data cards, runbooks
@@ -72,7 +99,7 @@ docs/              architecture, ADRs, model/data cards, runbooks
 |---|---|---|
 | 0 | Foundations: config switch, emulator stack, CI | ✅ |
 | 1 | Ingestion: batch + stream into Bronze, data contracts | ✅ |
-| 2 | Silver / Gold with Spark + dbt, data quality, lineage | |
+| 2 | Silver / Gold (Polars + Delta), data quality, Dagster, OpenLineage | ✅ |
 | 3 | Features (graph + behavioural), model, MLflow, model card | |
 | 4 | Scoring API, alert queue, drift monitoring | |
 | 5 | SAR copilot (RAG, PII guardrails), LLM evaluation | |

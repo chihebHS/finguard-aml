@@ -91,6 +91,33 @@ def _consume(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ingest_patterns(args: argparse.Namespace) -> int:
+    from finguard.ingestion.patterns import ingest_patterns
+
+    df = ingest_patterns(get_settings(), args.path)
+    attempts = df["attempt_id"].n_unique()
+    print(f"[patterns] {df.height} rows in {attempts} laundering attempts -> bronze")
+    return 0
+
+
+def _run_pipeline(_: argparse.Namespace) -> int:
+    from finguard.processing.pipeline import DataQualityError, StepResult, run_all
+
+    def report(name: str, r: StepResult) -> None:
+        failed = [f"{c.name}({c.severity})" for c in r.checks if not c.passed]
+        status = "FAILED " + ", ".join(failed) if failed else "all checks passed"
+        print(
+            f"[{name}] {r.rows:>9,} rows -> {r.layer}/{r.table} | {len(r.checks)} checks, {status}"
+        )
+
+    try:
+        run_all(get_settings(), on_step=report)
+    except DataQualityError as exc:
+        print(f"[pipeline] STOPPED: {exc}")
+        return 3
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="finguard")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -117,6 +144,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-messages", type=int, default=None)
     p.add_argument("--batch-size", type=int, default=5_000)
     p.add_argument("--idle-timeout", type=float, default=10.0)
+
+    p = sub.add_parser("ingest-patterns", help="load a *_Patterns.txt file into Bronze")
+    p.add_argument("path")
+
+    sub.add_parser("run-pipeline", help="build Silver and Gold tables with quality checks")
     return parser
 
 
@@ -127,6 +159,8 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "ingest-batch": _ingest_batch,
     "produce": _produce,
     "consume": _consume,
+    "ingest-patterns": _ingest_patterns,
+    "run-pipeline": _run_pipeline,
 }
 
 

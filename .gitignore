@@ -34,3 +34,7 @@ build/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Dagster
+.dagster/
+.tmp_dagster_home_*/

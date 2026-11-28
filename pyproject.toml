@@ -15,6 +15,9 @@ dependencies = [
     "polars>=1.9",
     "deltalake>=0.20",
     "pyyaml>=6.0",
+    "dagster>=1.8",
+    "dagster-webserver>=1.8",
+    "openlineage-python>=1.20",
 ]
 
 [project.scripts]

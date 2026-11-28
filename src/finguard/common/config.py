@@ -62,6 +62,14 @@ class StreamingSettings(BaseModel):
         return [self.transactions_topic, self.alerts_topic]
 
 
+class LineageSettings(BaseModel):
+    """OpenLineage backend (Marquez locally). Disabled unless explicitly turned on."""
+
+    enabled: bool = False
+    url: str = "http://localhost:5000"
+    namespace: str = "finguard"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="FINGUARD_",
@@ -74,6 +82,7 @@ class Settings(BaseSettings):
     env: Environment = "local"
     storage: StorageSettings = Field(default_factory=StorageSettings)
     streaming: StreamingSettings = Field(default_factory=StreamingSettings)
+    lineage: LineageSettings = Field(default_factory=LineageSettings)
 
     @property
     def is_local(self) -> bool:
