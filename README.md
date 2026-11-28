@@ -1,0 +1,57 @@
+# FinGuard AML
+
+End-to-end **anti-money-laundering transaction monitoring** platform: ingestion,
+lakehouse, data quality, feature engineering, ML scoring, a GenAI copilot that drafts
+suspicious activity reports (SAR), and evaluation and monitoring of the whole AI system.
+
+It runs entirely on free local emulators, and on Azure through a configuration switch
+on a $100 budget ([ADR 0001](docs/adr/0001-local-first-config-switch.md)).
+
+- Architecture: [docs/architecture/overview.md](docs/architecture/overview.md)
+- Dataset: IBM *Transactions for Anti Money Laundering* (AMLworld, synthetic, Kaggle)
+
+## Quickstart (Windows / macOS / Linux)
+
+Prerequisites: Docker Desktop, [uv](https://docs.astral.sh/uv/). uv installs Python 3.11
+for the project; your system Python is not touched.
+
+```bash
+uv sync                                         # Python 3.11 venv + dependencies
+docker compose -f docker/compose.yaml up -d --wait
+uv run finguard bootstrap                       # lake containers + Kafka topics
+uv run finguard doctor                          # connectivity check
+uv run pytest                                   # unit + integration tests
+```
+
+If `uv` fails with `invalid peer certificate: UnknownIssuer` (antivirus or proxy doing
+TLS inspection), use the OS certificate store: add `--native-tls`, or set
+`UV_NATIVE_TLS=1` once in your environment.
+
+Optional Kafka UI: `docker compose -f docker/compose.yaml --profile ui up -d`, then
+http://localhost:8080.
+
+## Repository layout
+
+```
+src/finguard/      common (config, storage, streaming), ingestion, processing, quality,
+                   features, models, serving, copilot, evaluation, monitoring
+docker/            local emulator stack (profiles per phase)
+contracts/         data contracts (ODCS YAML)
+orchestration/     Dagster assets and schedules
+dbt/               Gold marts
+infra/terraform/   Azure infrastructure (modules + envs)
+tests/             unit and integration tests
+docs/              architecture, ADRs, model/data cards, runbooks
+```
+
+## Roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Foundations: config switch, emulator stack, CI | ✅ |
+| 1 | Ingestion: batch + stream into Bronze, data contracts | ⏳ |
+| 2 | Silver / Gold with Spark + dbt, data quality, lineage | |
+| 3 | Features (graph + behavioural), model, MLflow, model card | |
+| 4 | Scoring API, alert queue, drift monitoring | |
+| 5 | SAR copilot (RAG, PII guardrails), LLM evaluation | |
+| 6 | Terraform on Azure, cost report, demo | |
