@@ -78,6 +78,8 @@ docker compose -f docker/compose.yaml --profile lineage up -d   # UI: http://loc
 $env:FINGUARD_LINEAGE__ENABLED="true"; uv run finguard run-pipeline
 ```
 
+![Marquez lineage of gold/account_daily](docs/architecture/img/marquez-lineage.jpg)
+
 Design: [ADR 0003](docs/adr/0003-silver-gold-quality-orchestration.md).
 
 ## Repository layout
