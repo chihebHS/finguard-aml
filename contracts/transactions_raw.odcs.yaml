@@ -1,0 +1,123 @@
+# Data contract for raw interbank transactions (Open Data Contract Standard v3).
+# Producer: IBM AMLworld export (batch CSV) and the transaction replay stream.
+# Consumer: FinGuard Bronze layer. Rows breaking the contract go to quarantine.
+apiVersion: v3.0.2
+kind: DataContract
+id: urn:finguard:contract:transactions-raw
+name: transactions_raw
+version: 1.0.0
+status: active
+domain: aml
+dataProduct: transaction-monitoring
+tenant: finguard
+description:
+  purpose: >
+    Interbank payments used to detect money laundering. One row is one payment
+    from a source account to a destination account.
+  usage: Input of the Bronze layer, then Silver features and AML scoring.
+  limitations: >
+    Synthetic data (IBM AMLworld). Labels are known for every row, which real
+    banks never have; evaluation must account for that.
+team:
+  - username: chihebHS
+    role: owner
+tags: [aml, transactions, pii-pseudonymised]
+
+schema:
+  - name: transactions_raw
+    physicalName: "*_Trans.csv"
+    physicalType: file
+    description: CSV with header; columns are matched by position (the header repeats "Account").
+    properties:
+      - name: timestamp
+        physicalName: Timestamp
+        logicalType: timestamp
+        required: true
+        logicalTypeOptions:
+          format: "%Y/%m/%d %H:%M"
+      - name: from_bank
+        physicalName: From Bank
+        logicalType: string
+        required: true
+        logicalTypeOptions:
+          pattern: "^[0-9]+$"
+      - name: from_account
+        physicalName: Account
+        logicalType: string
+        required: true
+        classification: restricted
+        logicalTypeOptions:
+          pattern: "^[0-9A-F]+$"
+      - name: to_bank
+        physicalName: To Bank
+        logicalType: string
+        required: true
+        logicalTypeOptions:
+          pattern: "^[0-9]+$"
+      - name: to_account
+        physicalName: Account
+        logicalType: string
+        required: true
+        classification: restricted
+        logicalTypeOptions:
+          pattern: "^[0-9A-F]+$"
+      - name: amount_received
+        physicalName: Amount Received
+        logicalType: number
+        physicalType: decimal(38,8)
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: receiving_currency
+        physicalName: Receiving Currency
+        logicalType: string
+        required: true
+        quality:
+          - rule: validValues
+            validValues: &currencies
+              - US Dollar
+              - Euro
+              - Yuan
+              - Yen
+              - UK Pound
+              - Rupee
+              - Ruble
+              - Australian Dollar
+              - Canadian Dollar
+              - Swiss Franc
+              - Mexican Peso
+              - Brazil Real
+              - Saudi Riyal
+              - Shekel
+              - Bitcoin
+      - name: amount_paid
+        physicalName: Amount Paid
+        logicalType: number
+        physicalType: decimal(38,8)
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: payment_currency
+        physicalName: Payment Currency
+        logicalType: string
+        required: true
+        quality:
+          - rule: validValues
+            validValues: *currencies
+      - name: payment_format
+        physicalName: Payment Format
+        logicalType: string
+        required: true
+        quality:
+          - rule: validValues
+            validValues: [ACH, Bitcoin, Cash, Cheque, Credit Card, Reinvestment, Wire]
+      - name: is_laundering
+        physicalName: Is Laundering
+        logicalType: boolean
+        required: true
+        description: Ground-truth label (1 = part of a laundering attempt).
+
+customProperties:
+  # Circuit breaker: a chunk with more invalid rows than this is rejected entirely.
+  - property: maxQuarantineRatio
+    value: 0.01

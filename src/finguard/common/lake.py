@@ -1,0 +1,92 @@
+"""Delta Lake table locations and credentials (delta-rs / object_store).
+
+Local tables live in Azurite (``az://<layer>/<table>``); on Azure they live in ADLS
+Gen2 (``abfss://<layer>@<account>.dfs.core.windows.net/<table>``). Writers and
+readers only ever call :func:`table_uri` and :func:`storage_options`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Literal
+
+import polars as pl
+from deltalake import DeltaTable, write_deltalake
+from deltalake.exceptions import TableNotFoundError
+
+from finguard.common.config import Settings
+
+Layer = Literal["landing", "bronze", "silver", "gold"]
+
+
+def storage_options(settings: Settings) -> dict[str, str]:
+    if settings.is_local:
+        parts = dict(
+            item.split("=", 1)
+            for item in settings.storage.connection_string.get_secret_value().split(";")
+            if "=" in item
+        )
+        return {
+            "account_name": parts["AccountName"],
+            "account_key": parts["AccountKey"],
+            "use_emulator": "true",
+        }
+    # No key: object_store falls back to managed identity (or az CLI when enabled).
+    options = {"account_name": settings.storage.account_name or ""}
+    if settings.storage.use_azure_cli:
+        options["use_azure_cli"] = "true"
+    return options
+
+
+def table_uri(settings: Settings, layer: Layer, table: str) -> str:
+    path = f"{settings.storage.lake_prefix}{table}".strip("/")
+    if settings.is_local:
+        return f"az://{layer}/{path}"
+    return f"abfss://{layer}@{settings.storage.account_name}.dfs.core.windows.net/{path}"
+
+
+def write_table(
+    settings: Settings,
+    df: pl.DataFrame,
+    layer: Layer,
+    table: str,
+    *,
+    mode: Literal["append", "overwrite"] = "append",
+    predicate: str | None = None,
+    partition_by: Sequence[str] | None = None,
+) -> None:
+    uri = table_uri(settings, layer, table)
+    partitions = list(partition_by) if partition_by else None
+    options = storage_options(settings)
+    if mode == "append":
+        write_deltalake(
+            uri,
+            df,
+            mode="append",
+            partition_by=partitions,
+            storage_options=options,
+            schema_mode="merge",
+        )
+    else:
+        write_deltalake(
+            uri,
+            df,
+            mode="overwrite",
+            predicate=predicate,
+            partition_by=partitions,
+            storage_options=options,
+        )
+
+
+def read_table(settings: Settings, layer: Layer, table: str) -> pl.DataFrame:
+    return pl.read_delta(
+        table_uri(settings, layer, table), storage_options=storage_options(settings)
+    )
+
+
+def table_exists(settings: Settings, layer: Layer, table: str) -> bool:
+    try:
+        DeltaTable(table_uri(settings, layer, table), storage_options=storage_options(settings))
+    except TableNotFoundError:
+        return False
+    return True

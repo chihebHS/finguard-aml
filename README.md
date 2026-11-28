@@ -30,6 +30,28 @@ TLS inspection), use the OS certificate store: add `--native-tls`, or set
 Optional Kafka UI: `docker compose -f docker/compose.yaml --profile ui up -d`, then
 http://localhost:8080.
 
+## Ingestion (phase 1)
+
+```bash
+uv run finguard sample --rows 20000              # synthetic file in AMLworld format
+uv run finguard ingest-batch data/raw/sample_Trans.csv          # batch -> Bronze
+uv run finguard produce data/raw/sample_Trans.csv --limit 3000  # replay into Kafka
+uv run finguard consume --idle-timeout 10                       # Kafka -> Bronze
+```
+
+Each row is checked against the data contract
+[`contracts/transactions_raw.odcs.yaml`](contracts/transactions_raw.odcs.yaml). Valid rows
+land in `bronze/transactions` (Delta, partitioned by day). Invalid rows go to
+`bronze/transactions_quarantine` with the rules they broke. Every run is recorded in
+`bronze/_ingestion_log`. Re-running a file is a no-op (`--force` replaces it). Design:
+[ADR 0002](docs/adr/0002-bronze-ingestion-and-data-contracts.md).
+
+### Real dataset
+
+Download `HI-Small_Trans.csv` (~475 MB, 5M rows) and `HI-Small_Patterns.txt` from the
+Kaggle dataset *IBM Transactions for Anti Money Laundering (AML)* into `data/raw/`
+(git-ignored), then run `uv run finguard ingest-batch data/raw/HI-Small_Trans.csv`.
+
 ## Repository layout
 
 ```
@@ -49,7 +71,7 @@ docs/              architecture, ADRs, model/data cards, runbooks
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Foundations: config switch, emulator stack, CI | ✅ |
-| 1 | Ingestion: batch + stream into Bronze, data contracts | ⏳ |
+| 1 | Ingestion: batch + stream into Bronze, data contracts | ✅ |
 | 2 | Silver / Gold with Spark + dbt, data quality, lineage | |
 | 3 | Features (graph + behavioural), model, MLflow, model card | |
 | 4 | Scoring API, alert queue, drift monitoring | |

@@ -12,6 +12,9 @@ dependencies = [
     "azure-identity>=1.17",
     "azure-storage-blob>=12.20",
     "confluent-kafka>=2.5",
+    "polars>=1.9",
+    "deltalake>=0.20",
+    "pyyaml>=6.0",
 ]
 
 [project.scripts]
@@ -24,6 +27,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.10",
     "pre-commit>=3.7",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [build-system]
@@ -45,6 +49,8 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 "tests/**" = ["S101", "S105", "S106"]
 # Azurite's well-known development key is public and documented by Microsoft.
 "src/finguard/common/config.py" = ["S105"]
+# Synthetic data generator: reproducibility matters, not cryptographic randomness.
+"src/finguard/ingestion/sample.py" = ["S311"]
 
 [tool.mypy]
 python_version = "3.11"
