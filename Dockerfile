@@ -1,7 +1,7 @@
 # FinGuard alert API image (also runs the CLI: scoring, monitoring, copilot jobs).
 #   docker build -t finguard-api .
 #   docker run -p 8000:8000 --env-file .env finguard-api
-FROM python:3.11.10-slim-bookworm
+FROM python:3.11.18-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -10,8 +10,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never \
     MLFLOW_DISABLE_AGENT_HINT=1
 
-# LightGBM needs the OpenMP runtime.
+# Debian security updates, plus the OpenMP runtime LightGBM needs.
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.5.4 /uv /usr/local/bin/uv
