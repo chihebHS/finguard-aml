@@ -17,7 +17,7 @@ build/
 *.pfx
 
 # Data (never commit datasets)
-data/
+/data/
 *.parquet
 *.csv
 !tests/fixtures/**/*.csv
