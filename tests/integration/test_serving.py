@@ -123,5 +123,49 @@ def test_score_monitor_and_api(settings: Settings, tmp_path: Path) -> None:
         stored = client.get(f"/alerts/{first['alert_id']}/sar-drafts", headers=headers).json()
         assert stored[0]["drafter"] == "template-v1"
 
+        explored = client.get(
+            "/explore",
+            params={"metric": "laundering_rate", "by": "payment_format"},
+            headers=headers,
+        ).json()
+        assert explored["rows"] and explored["metric_label"] == "Laundering rate"
+        assert client.get("/explore", params={"metric": "nope"}, headers=headers).status_code == 422
+
+        account_id = first["from_account_id"]
+        found = client.get("/accounts", params={"q": account_id.split(":")[1][:6]}, headers=headers)
+        assert any(a["account_id"] == account_id for a in found.json())
+        profile = client.get(f"/accounts/{account_id}", headers=headers).json()
+        assert profile["out_payments"] >= 1 and profile["counterparties"]
+        assert client.get("/accounts/0:NOPE", headers=headers).status_code == 404
+
+        sim = client.post(
+            "/simulate",
+            json={
+                "amount_usd": 9500,
+                "payment_format": "ACH",
+                "first_payment_to_receiver": True,
+                "sender_new_receivers_24h": 5,
+                "hour": 3,
+            },
+            headers=headers,
+        ).json()
+        assert 0 <= sim["score"] <= 1 and sim["reasons"] and "alerted" in sim
+        assert client.post("/simulate", json={"amount_usd": -1}, headers=headers).status_code == 422
+
+        upload = write_sample(tmp_path / "upload_Trans.csv", rows=500, seed=33)
+        with upload.open("rb") as fh:
+            checked = client.post(
+                "/ingest", files={"file": ("upload_Trans.csv", fh, "text/csv")}, headers=headers
+            ).json()
+        assert checked["rows"] == 500 and checked["accepted"] and "ingestion" not in checked
+        with upload.open("rb") as fh:
+            committed = client.post(
+                "/ingest",
+                params={"commit": True},
+                files={"file": ("upload_Trans.csv", fh, "text/csv")},
+                headers=headers,
+            ).json()
+        assert committed["ingestion"]["status"] == "succeeded"
+
         monitoring = client.get("/monitoring", params={"date": str(DAY)}, headers=headers)
         assert monitoring.json()[0]["features"]

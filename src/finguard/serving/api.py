@@ -19,7 +19,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 
 import polars as pl
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from finguard import __version__
@@ -316,3 +316,114 @@ def monitoring(
             .to_dicts()
         )
     return rows
+
+
+# --- interactive analytics -----------------------------------------------------------------
+
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+PaymentFormat = Literal["ACH", "Bitcoin", "Cash", "Cheque", "Credit Card", "Reinvestment", "Wire"]
+
+
+class SimulateIn(BaseModel):
+    amount_usd: float = Field(gt=0, le=1e9)
+    payment_format: PaymentFormat = "ACH"
+    payment_currency: str = Field(default="US Dollar", max_length=40)
+    receiving_currency: str = Field(default="US Dollar", max_length=40)
+    hour: int = Field(default=12, ge=0, le=23)
+    first_payment_to_receiver: bool = True
+    prior_payments: int = Field(default=0, ge=0, le=100_000)
+    receiver_paid_sender_before: bool = False
+    same_bank: bool = False
+    minutes_since_last_payment: float | None = Field(default=None, ge=0)
+    sender_payments_24h: int = Field(default=0, ge=0, le=100_000)
+    sender_new_receivers_24h: int = Field(default=0, ge=0, le=100_000)
+    sender_received_usd_24h: float = Field(default=0, ge=0)
+    sender_avg_payment_usd: float | None = Field(default=None, gt=0)
+    receiver_new_senders_24h: int = Field(default=0, ge=0, le=100_000)
+
+
+@app.get("/explore/options", dependencies=Protected)
+def explore_options() -> dict[str, Any]:
+    from finguard.serving.insights import explore_options as options
+
+    return options()
+
+
+@app.get("/explore", dependencies=Protected)
+def explore(
+    settings: SettingsDep,
+    metric: str = "transactions",
+    by: str = "day",
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
+    payment_format: str | None = None,
+) -> dict[str, Any]:
+    """Aggregate silver/transactions: one metric, one dimension, optional filters."""
+    from finguard.serving.insights import explore as run
+
+    try:
+        return run(settings, metric, by, date_from, date_to, payment_format)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/accounts", dependencies=Protected)
+def accounts(
+    settings: SettingsDep, q: Annotated[str, Query(min_length=3, max_length=40)]
+) -> list[dict[str, Any]]:
+    from finguard.serving.insights import search_accounts
+
+    return search_accounts(settings, q)
+
+
+@app.get("/accounts/{account_id}", dependencies=Protected)
+def account(account_id: str, settings: SettingsDep) -> dict[str, Any]:
+    from finguard.serving.insights import account_profile
+
+    profile = account_profile(settings, account_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="account not found")
+    return profile
+
+
+@app.post("/simulate", dependencies=Protected)
+def simulate(
+    body: SimulateIn, settings: SettingsDep, model: Annotated[ScoringModel, Depends(model_dep)]
+) -> dict[str, Any]:
+    """What-if scoring: a described payment, typical values for everything else."""
+    from finguard.serving.insights import simulate as run
+
+    return run(settings, model, body.model_dump())
+
+
+@app.post("/ingest", dependencies=Protected)
+async def ingest(settings: SettingsDep, file: UploadFile, commit: bool = False) -> dict[str, Any]:
+    """Validate an AMLworld-format CSV against the data contract; ingest it if commit=true."""
+    import re
+    import tempfile
+    from pathlib import Path
+
+    from finguard.ingestion.batch import ingest_file
+    from finguard.quality.contract import ContractViolation
+    from finguard.serving.insights import validate_file
+
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="file larger than 50 MB")
+    stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(file.filename or "upload").stem)[:60] or "upload"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"{stem.removesuffix('_Trans')}_Trans.csv"
+        path.write_bytes(data)
+        try:
+            report = validate_file(path)
+            if commit and report["accepted"]:
+                r = ingest_file(settings, path)
+                report["ingestion"] = {
+                    "status": r.status,
+                    "batch_id": r.batch_id,
+                    "rows_valid": r.rows_valid,
+                    "message": r.message,
+                }
+        except ContractViolation as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return report
