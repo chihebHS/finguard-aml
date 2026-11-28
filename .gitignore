@@ -43,3 +43,7 @@ Thumbs.db
 mlflow.db
 mlruns/
 mlartifacts/
+
+# Terraform variable files with personal values
+*.tfvars
+!*.tfvars.example

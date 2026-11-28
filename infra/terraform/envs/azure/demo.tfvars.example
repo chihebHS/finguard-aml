@@ -1,0 +1,9 @@
+# Copy to demo.tfvars (git-ignored) and fill in.
+environment      = "dev"
+location         = "westeurope"
+image            = "ghcr.io/<github-user>/finguard-aml:latest"
+enable_eventhubs = false # ~0.03 USD/hour when true: streaming demos only
+enable_copilot   = false # set copilot-api-key in Key Vault first
+budget_amount    = 30
+budget_start     = "2026-12-01T00:00:00Z"
+alert_emails     = ["you@example.com"]

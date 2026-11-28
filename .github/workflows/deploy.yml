@@ -1,0 +1,76 @@
+name: deploy
+
+# Manual demo deployment / teardown on Azure. Authentication is OpenID Connect: GitHub
+# exchanges a short-lived token with Entra ID; no Azure secret is stored in the repository.
+# Setup: docs/runbooks/azure-demo.md ("CI identity").
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: apply or destroy
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+      enable_eventhubs:
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write # OIDC token for azure/login
+  contents: read
+
+concurrency:
+  group: deploy-azure
+  cancel-in-progress: false
+
+env:
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_image: ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
+  TF_VAR_enable_eventhubs: ${{ inputs.enable_eventhubs }}
+  TF_VAR_budget_start: ${{ vars.BUDGET_START }}
+  TF_VAR_alert_emails: ${{ vars.ALERT_EMAILS }}
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    environment: azure-demo # protection rules: required reviewer before apply/destroy
+    defaults:
+      run:
+        working-directory: infra/terraform/envs/azure
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - name: Use the remote state backend (local runs keep local state)
+        run: |
+          cat > backend_override.tf <<'EOF'
+          terraform {
+            backend "azurerm" {}
+          }
+          EOF
+      - name: Init (remote state)
+        run: >
+          terraform init
+          -backend-config="resource_group_name=${{ vars.TFSTATE_RG }}"
+          -backend-config="storage_account_name=${{ vars.TFSTATE_ACCOUNT }}"
+          -backend-config="container_name=tfstate"
+          -backend-config="key=finguard-dev.tfstate"
+          -backend-config="use_azuread_auth=true"
+      - run: terraform plan -input=false -out=tfplan
+        if: inputs.action != 'destroy'
+      - run: terraform apply -input=false tfplan
+        if: inputs.action == 'apply'
+      - run: terraform destroy -input=false -auto-approve
+        if: inputs.action == 'destroy'
+      - name: Summary
+        if: inputs.action == 'apply'
+        run: echo "API: $(terraform output -raw api_url)" >> "$GITHUB_STEP_SUMMARY"

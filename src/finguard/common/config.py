@@ -33,11 +33,11 @@ class StorageSettings(BaseModel):
 
     connection_string: SecretStr = SecretStr(AZURITE_CONNECTION_STRING)
     account_name: str | None = None
-    containers: list[str] = Field(default_factory=lambda: ["landing", "bronze", "silver", "gold"])
+    containers: list[str] = Field(
+        default_factory=lambda: ["landing", "bronze", "silver", "gold", "models"]
+    )
     # Prepended to every Delta table path; tests use it to isolate their tables.
     lake_prefix: str = ""
-    # On Azure, let delta-rs reuse an `az login` session (laptop) instead of managed identity.
-    use_azure_cli: bool = False
 
     @property
     def account_url(self) -> str:
@@ -76,6 +76,8 @@ class MlSettings(BaseModel):
     tracking_uri: str = "sqlite:///mlflow.db"
     experiment: str = "finguard-aml"
     registered_model: str = "finguard-aml-lgbm"
+    # Set in the deployed image: load an exported model instead of querying MLflow.
+    model_dir: str | None = None
 
 
 class ServingSettings(BaseModel):

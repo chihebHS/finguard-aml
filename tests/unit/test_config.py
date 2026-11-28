@@ -30,7 +30,7 @@ def test_defaults_target_local_emulators() -> None:
     assert s.is_local
     assert s.storage.connection_string.get_secret_value() == AZURITE_CONNECTION_STRING
     assert s.streaming.bootstrap_servers == "localhost:19092"
-    assert s.storage.containers == ["landing", "bronze", "silver", "gold"]
+    assert s.storage.containers == ["landing", "bronze", "silver", "gold", "models"]
 
 
 def test_azure_requires_cloud_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -73,3 +73,23 @@ def test_local_blob_client_points_to_azurite() -> None:
     client = get_blob_service_client(Settings())
     assert client.account_name == "devstoreaccount1"
     assert client.url.startswith("http://127.0.0.1:10000")
+
+
+def test_azure_lake_uses_cached_entra_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+    from unittest import mock
+
+    from finguard.common import lake
+
+    for key, value in AZURE_ENV.items():
+        monkeypatch.setenv(key, value)
+    lake._TOKEN.clear()
+    token = mock.Mock(token="tok", expires_on=time.time() + 3600)
+    with mock.patch("azure.identity.DefaultAzureCredential") as credential:
+        credential.return_value.get_token.return_value = token
+        options = lake.storage_options(Settings())
+        lake.storage_options(Settings())
+    assert options == {"account_name": "stfinguarddev", "bearer_token": "tok"}
+    assert credential.return_value.get_token.call_count == 1  # cached until near expiry
+    assert "account_key" not in options
+    lake._TOKEN.clear()

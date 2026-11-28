@@ -188,10 +188,20 @@ def _monitor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _export_model(args: argparse.Namespace) -> int:
+    from finguard.serving.model import ScoringModel
+
+    settings = get_settings()
+    model = ScoringModel.load(settings, alias=args.alias)
+    out = model.publish(settings, args.out)
+    print(f"[export] {model.name} v{model.version} ({args.alias}) -> {out}")
+    return 0
+
+
 def _serve(args: argparse.Namespace) -> int:
     import uvicorn
 
-    uvicorn.run("finguard.serving.api:app", host=args.host, port=args.port)
+    uvicorn.run("finguard.serving.api:app", host=args.host, port=args.port, proxy_headers=True)
     return 0
 
 
@@ -280,6 +290,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=42, help="golden set sample (42 = dev set)")
     p.add_argument("--no-judge", action="store_true")
 
+    p = sub.add_parser("export-model", help="export the registered model for deployment")
+    p.add_argument("--alias", default="champion")
+    p.add_argument("--out", default="az://models/champion", help="az://container/prefix or dir")
+
     p = sub.add_parser("serve", help="run the alert API (FastAPI)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
@@ -299,6 +313,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "score": _score,
     "monitor": _monitor,
     "serve": _serve,
+    "export-model": _export_model,
     "sar-draft": _sar_draft,
     "copilot-eval": _copilot_eval,
 }

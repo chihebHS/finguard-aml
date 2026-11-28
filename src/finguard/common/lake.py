@@ -7,8 +7,11 @@ readers only ever call :func:`table_uri` and :func:`storage_options`.
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Sequence
-from typing import Literal
+from typing import Any, Literal
+from urllib.parse import urlparse
 
 import polars as pl
 from deltalake import DeltaTable, write_deltalake
@@ -26,16 +29,33 @@ def storage_options(settings: Settings) -> dict[str, str]:
             for item in settings.storage.connection_string.get_secret_value().split(";")
             if "=" in item
         )
+        # delta-rs in emulator mode targets 127.0.0.1 unless AZURITE_BLOB_STORAGE_URL is set;
+        # point it at the Azurite host from the connection string (e.g. inside a container).
+        endpoint = urlparse(parts.get("BlobEndpoint", "http://127.0.0.1:10000"))
+        if endpoint.hostname not in (None, "127.0.0.1", "localhost"):
+            os.environ.setdefault(
+                "AZURITE_BLOB_STORAGE_URL", f"{endpoint.scheme}://{endpoint.netloc}"
+            )
         return {
             "account_name": parts["AccountName"],
             "account_key": parts["AccountKey"],
             "use_emulator": "true",
         }
-    # No key: object_store falls back to managed identity (or az CLI when enabled).
-    options = {"account_name": settings.storage.account_name or ""}
-    if settings.storage.use_azure_cli:
-        options["use_azure_cli"] = "true"
-    return options
+    # No keys on Azure: an Entra ID token from DefaultAzureCredential (managed identity in
+    # Container Apps, `az login` on a laptop), refreshed before it expires.
+    return {"account_name": settings.storage.account_name or "", "bearer_token": _storage_token()}
+
+
+_TOKEN: dict[str, Any] = {}
+
+
+def _storage_token() -> str:
+    from azure.identity import DefaultAzureCredential
+
+    if _TOKEN.get("expires_on", 0) - time.time() < 300:
+        token = DefaultAzureCredential().get_token("https://storage.azure.com/.default")
+        _TOKEN.update(token=token.token, expires_on=token.expires_on)
+    return str(_TOKEN["token"])
 
 
 def table_uri(settings: Settings, layer: Layer, table: str) -> str:

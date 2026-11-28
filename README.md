@@ -158,6 +158,23 @@ completed drafts all had correct decisions. Model: `openai/gpt-oss-120b`; judge:
 
 Design and prompt iteration: [ADR 0006](docs/adr/0006-sar-copilot.md).
 
+## Azure deployment (phase 6)
+
+Terraform modules (`infra/terraform`) deploy ADLS Gen2, Key Vault, Event Hubs (Kafka,
+optional), Log Analytics and App Insights, a budget, and the alert API on Container Apps
+behind a managed identity. No keys or secrets in code or CI: RBAC, Key Vault references
+and OIDC federation for GitHub Actions.
+
+| Workflow | Purpose |
+|---|---|
+| `ci` | lint, types, unit tests, integration tests on the emulator stack |
+| `image` | build, Trivy scan, smoke test, publish to GHCR |
+| `infra` | `terraform fmt` / `validate`, Trivy IaC scan |
+| `deploy` | manual plan / apply / destroy on Azure (OIDC, protected environment) |
+
+Estimated demo cost: under 1 USD per demo day ([cost estimate](docs/cost.md)).
+Step-by-step: [runbook](docs/runbooks/azure-demo.md). Design: [ADR 0007](docs/adr/0007-azure-deployment.md).
+
 ## Repository layout
 
 ```
@@ -166,9 +183,11 @@ src/finguard/      common (config, storage, streaming, lake), ingestion, process
                    models, serving, copilot, evaluation
 docker/            local emulator stack (profiles: default, ui, lineage)
 contracts/         data contracts (ODCS YAML)
-infra/terraform/   Azure infrastructure (modules + envs)
+infra/terraform/   Azure infrastructure: modules (storage, keyvault, eventhubs,
+                   monitoring, containerapp) and envs/azure
 tests/             unit and integration tests
-docs/              architecture, ADRs, model/data cards, runbooks
+knowledge/         curated AML guidance for the SAR copilot
+docs/              architecture, ADRs, model card, data profile, cost, runbooks
 ```
 
 ## Roadmap
@@ -181,4 +200,4 @@ docs/              architecture, ADRs, model/data cards, runbooks
 | 3 | Point-in-time features, LightGBM vs rules, MLflow registry, model card | ✅ |
 | 4 | Daily scoring, explained alerts on Kafka, FastAPI, PSI drift monitoring | ✅ |
 | 5 | SAR copilot (LangGraph, RAG, pseudonymisation, validator), golden-set LLM evaluation | ✅ |
-| 6 | Terraform on Azure, cost report, demo | |
+| 6 | Terraform on Azure, managed identity, CI/CD with OIDC, cost guardrails | ✅ code · demo pending |
