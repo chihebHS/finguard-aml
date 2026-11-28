@@ -70,6 +70,14 @@ class LineageSettings(BaseModel):
     namespace: str = "finguard"
 
 
+class MlSettings(BaseModel):
+    """Experiment tracking and model registry (local SQLite; Azure ML URI on Azure)."""
+
+    tracking_uri: str = "sqlite:///mlflow.db"
+    experiment: str = "finguard-aml"
+    registered_model: str = "finguard-aml-lgbm"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="FINGUARD_",
@@ -83,6 +91,7 @@ class Settings(BaseSettings):
     storage: StorageSettings = Field(default_factory=StorageSettings)
     streaming: StreamingSettings = Field(default_factory=StreamingSettings)
     lineage: LineageSettings = Field(default_factory=LineageSettings)
+    ml: MlSettings = Field(default_factory=MlSettings)
 
     @property
     def is_local(self) -> bool:

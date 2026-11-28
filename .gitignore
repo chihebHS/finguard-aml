@@ -38,3 +38,8 @@ Thumbs.db
 # Dagster
 .dagster/
 .tmp_dagster_home_*/
+
+# MLflow (local tracking store)
+mlflow.db
+mlruns/
+mlartifacts/

@@ -15,6 +15,7 @@ import polars as pl
 
 from finguard.common.config import Settings
 from finguard.common.lake import Layer, scan_table, table_exists, table_uri, write_table
+from finguard.features.transactions import build_features
 from finguard.ingestion.patterns import PATTERNS
 from finguard.monitoring.lineage import Lineage
 from finguard.processing import gold, silver
@@ -142,6 +143,17 @@ def gold_daily_kpis(settings: Settings) -> StepResult:
         return _finish(settings, "gold", "daily_kpis", df, checks)
 
 
+def gold_tx_features(settings: Settings) -> StepResult:
+    with Lineage(settings).run(
+        "gold_tx_features", inputs=[("silver", "transactions")], outputs=[("gold", "tx_features")]
+    ) as run:
+        tx = scan_table(settings, "silver", "transactions")
+        df = build_features(tx).collect()
+        checks = dq.tx_features_checks(df, tx.select(pl.len()).collect().item())
+        run.record(("gold", "tx_features"), df, checks)
+        return _finish(settings, "gold", "tx_features", df, checks, partition_by=["tx_date"])
+
+
 # Execution order (dependencies are respected by position).
 STEPS: dict[str, Callable[[Settings], StepResult]] = {
     "silver_fx_rates": silver_fx_rates,
@@ -150,6 +162,7 @@ STEPS: dict[str, Callable[[Settings], StepResult]] = {
     "silver_laundering_attempts": silver_laundering_attempts,
     "gold_account_daily": gold_account_daily,
     "gold_daily_kpis": gold_daily_kpis,
+    "gold_tx_features": gold_tx_features,
 }
 
 # Check names per step, declared up front for Dagster asset check specs.
@@ -170,6 +183,11 @@ CHECK_NAMES: dict[str, list[str]] = {
         "out_usd_matches_silver",
     ],
     "gold_daily_kpis": ["unique_tx_date", "tx_count_matches_silver"],
+    "gold_tx_features": [
+        "unique_tx_id",
+        "rows_match_silver",
+        "no_lookahead_on_first_payment",
+    ],
 }
 # Checks reported as warnings; every other check blocks downstream steps when it fails.
 WARN_CHECKS = {"rate_spread", "pattern_rows_matched_ratio"}

@@ -153,6 +153,20 @@ def daily_kpis_checks(kpis: pl.DataFrame, silver: pl.DataFrame) -> list[CheckRes
     ]
 
 
+def tx_features_checks(features: pl.DataFrame, silver_rows: int) -> list[CheckResult]:
+    t = "gold/tx_features"
+    # Leakage guard: an account's very first event cannot have any history.
+    first = features.filter(pl.col("snd_prior_events") == 0)
+    lookahead = int(
+        first.select((pl.col("snd_out_count_72h") + pl.col("snd_in_count_72h") > 0).sum()).item()
+    )
+    return [
+        unique(features, ["tx_id"], t),
+        reconciles("rows_match_silver", t, features.height, silver_rows),
+        at_most("no_lookahead_on_first_payment", t, lookahead, 0),
+    ]
+
+
 def as_frame(results: Sequence[CheckResult], run_id: str) -> pl.DataFrame:
     return pl.DataFrame(
         [r.__dict__ for r in results],

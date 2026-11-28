@@ -79,6 +79,7 @@ DEPS: dict[str, list[str]] = {
     "silver_laundering_attempts": ["bronze_laundering_patterns", "silver_transactions"],
     "gold_account_daily": ["silver_transactions"],
     "gold_daily_kpis": ["silver_transactions"],
+    "gold_tx_features": ["silver_transactions"],
 }
 
 
@@ -123,6 +124,31 @@ all_assets: list[dg.AssetsDefinition | Callable[..., object]] = [
     bronze_laundering_patterns,
     *step_assets,
 ]
+
+
+@dg.asset(group_name="ml", deps=["gold_tx_features"], kinds={"python", "lightgbm", "mlflow"})
+def aml_scoring_model(finguard: FinguardResource) -> dg.MaterializeResult:  # type: ignore[type-arg]
+    """LightGBM transaction scoring model, tracked and registered in MLflow."""
+    from finguard.models.train import train
+
+    r = train(finguard.settings())
+    keys = (
+        "test_pr_auc",
+        "test_recall_at_0.5pct",
+        "test_precision_at_0.5pct",
+        "baseline_test_pr_auc",
+    )
+    return dg.MaterializeResult(
+        metadata={
+            "run_id": r.run_id,
+            "model_version": r.model_version,
+            "promoted_to_champion": r.promoted,
+            **{k: round(r.metrics[k], 4) for k in keys},
+        }
+    )
+
+
+all_assets.append(aml_scoring_model)
 
 daily_job = dg.define_asset_job("finguard_daily", selection=dg.AssetSelection.all())
 

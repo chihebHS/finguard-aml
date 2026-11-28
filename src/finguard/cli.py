@@ -118,6 +118,24 @@ def _run_pipeline(_: argparse.Namespace) -> int:
     return 0
 
 
+def _train(_: argparse.Namespace) -> int:
+    from finguard.models.train import train
+
+    r = train(get_settings())
+    m = r.metrics
+    print(f"[train] run={r.run_id} model v{r.model_version} promoted={r.promoted}")
+    for split in ("valid", "test", "baseline_test"):
+        print(
+            f"  {split:<14} PR-AUC={m[f'{split}_pr_auc']:.3f} ROC-AUC={m[f'{split}_roc_auc']:.3f} "
+            f"recall@0.5%={m[f'{split}_recall_at_0.5pct']:.3f} "
+            f"precision@0.5%={m[f'{split}_precision_at_0.5pct']:.3f} "
+            f"daily-recall@0.5%={m[f'{split}_daily_recall_at_0.5pct']:.3f}"
+        )
+    print(r.typologies)
+    print(r.importance.head(10))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="finguard")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -149,6 +167,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("path")
 
     sub.add_parser("run-pipeline", help="build Silver and Gold tables with quality checks")
+    sub.add_parser("train", help="train, evaluate and register the scoring model (MLflow)")
     return parser
 
 
@@ -161,6 +180,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "consume": _consume,
     "ingest-patterns": _ingest_patterns,
     "run-pipeline": _run_pipeline,
+    "train": _train,
 }
 
 

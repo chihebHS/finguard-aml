@@ -82,6 +82,26 @@ $env:FINGUARD_LINEAGE__ENABLED="true"; uv run finguard run-pipeline
 
 Design: [ADR 0003](docs/adr/0003-silver-gold-quality-orchestration.md).
 
+## Features and model (phase 3)
+
+```bash
+uv run finguard train                                   # ~7 min: train, evaluate, register
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5050  # http://localhost:5050
+```
+
+59 point-in-time features (sender / receiver behaviour over 1h-24h-72h, new
+counterparties, reciprocal edges, pass-through) in `gold/tx_features`, then a LightGBM
+model tracked in MLflow with champion/challenger aliases.
+
+| Test set (09-09 → 09-10) | Model | Rules baseline |
+|---|---|---|
+| PR-AUC | **0.343** | 0.145 |
+| Precision with 0.1 % of transactions alerted | **41.5 %** | 11.4 % |
+| Recall with 0.5 % of each day's transactions alerted | **54.6 %** | 43.0 % |
+
+Details, typology recall and known issues (including a score drift found on 09-09):
+[model card](docs/model/model-card.md) · design: [ADR 0004](docs/adr/0004-features-model-evaluation.md).
+
 ## Repository layout
 
 ```
@@ -102,7 +122,7 @@ docs/              architecture, ADRs, model/data cards, runbooks
 | 0 | Foundations: config switch, emulator stack, CI | ✅ |
 | 1 | Ingestion: batch + stream into Bronze, data contracts | ✅ |
 | 2 | Silver / Gold (Polars + Delta), data quality, Dagster, OpenLineage | ✅ |
-| 3 | Features (graph + behavioural), model, MLflow, model card | |
+| 3 | Point-in-time features, LightGBM vs rules, MLflow registry, model card | ✅ |
 | 4 | Scoring API, alert queue, drift monitoring | |
 | 5 | SAR copilot (RAG, PII guardrails), LLM evaluation | |
 | 6 | Terraform on Azure, cost report, demo | |

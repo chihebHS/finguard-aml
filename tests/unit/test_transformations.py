@@ -113,6 +113,11 @@ def test_dagster_definitions_load() -> None:
 
     graph = defs.resolve_asset_graph()
     keys = {k.to_user_string() for k in graph.get_all_asset_keys()}
-    assert keys == {"bronze_transactions", "bronze_laundering_patterns", *STEPS}
+    assert keys == {
+        "bronze_transactions",
+        "bronze_laundering_patterns",
+        *STEPS,
+        "aml_scoring_model",
+    }
     checks = {c.name for c in graph.asset_check_keys}
     assert checks == {name for names in CHECK_NAMES.values() for name in names}

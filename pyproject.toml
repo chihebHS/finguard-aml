@@ -18,6 +18,9 @@ dependencies = [
     "dagster>=1.8",
     "dagster-webserver>=1.8",
     "openlineage-python>=1.20",
+    "lightgbm>=4.5",
+    "mlflow>=2.16",
+    "scikit-learn>=1.5",
 ]
 
 [project.scripts]
@@ -62,7 +65,7 @@ mypy_path = "src"
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["confluent_kafka.*"]
+module = ["confluent_kafka.*", "pandas.*", "sklearn.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
